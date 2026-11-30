@@ -279,9 +279,11 @@ function renderApp(){
     +'<div class="topbar-sep"></div>'
     +'<div class="tabs">'
     +'<button class="tab '+(S.tab==='contacts'?'on':'')+'" onclick="setTab(\'contacts\')">Contacts <span class="cnt">'+S.contacts.length+'</span></button>'
+    +'<button class="tab '+(S.tab==='meetings'?'on':'')+'" onclick="setTab(\'meetings\')">Meetings <span class="cnt">'+(S.meetings||[]).length+'</span></button>'
     +'<button class="tab '+(S.tab==='matches'?'on':'')+'" onclick="setTab(\'matches\')">Matches <span class="cnt">'+activeM+'</span></button>'    +'<button class="tab '+(S.tab==='projects'?'on':'')+'" onclick="setTab(\'projects\')">Projects <span class="cnt">'+S.projects.length+'</span></button>'    +'<button class="tab '+(S.tab==='analytics'?'on':'')+'" onclick="setTab(\'analytics\')">Analytics</button>'
     +'</div>'
     +'<div class="sp"></div>'
+    +(S.tab==='meetings'?'<button class="tbtn tbtn-outline" onclick="openAddMeeting()">+ Add Meeting</button>':'')
     +'<button class="tbtn tbtn-outline" onclick="openAdd()">+ Add Contact</button>'    +(S.tab==='projects'?'<button class="tbtn tbtn-outline" onclick="openNewProject()">+ New Project</button>':'')
     +'<button class="tbtn tbtn-purple" onclick="openSmartMatch()">&#10024; Smart Match</button>'
     +'<button class="tbtn tbtn-white" id="mbtn" onclick="startMatch()" '+(S.matching?'disabled':'')+'>'+(S.matching?'<span class="spin"></span> Matching...':'&#9965; Run Matchmaking')+'</button>'
@@ -321,6 +323,8 @@ function renderFilters(){
       +'<div class="chips">'+stChips+'</div>'
       +'<div class="chips">'+prChips+'</div>'
       +'<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="clearF()">Clear filters</button>';
+  } else if(S.tab==='meetings'){
+    renderMeetingFilters(fb);
   } else if(S.tab==='projects'||S.tab==='analytics'){
     fb.innerHTML='';
   } else {
@@ -344,6 +348,7 @@ function renderContent(){
   var ct=document.getElementById('content');if(!ct)return;
   renderFollowUpBar();
   if(S.tab==='contacts')renderContacts(ct);
+  else if(S.tab==='meetings')renderMeetings(ct);
   else if(S.tab==='matches')renderMatches(ct);
   else if(S.tab==='projects')renderProjects(ct);
   else if(S.tab==='analytics')renderAnalytics(ct);
@@ -448,6 +453,7 @@ function expandedRow(c){
     +(offers?'<div style="margin-bottom:6px"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:4px">Offers</div>'+offers+'</div>':'')
     +(needs?'<div><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);margin-bottom:4px">Needs</div>'+needs+'</div>':'')
     +'</div>'
+    +(typeof contactMeetingsHtml==='function'?contactMeetingsHtml(c):'')
     +'<div class="exp-actions">'+'<button class="btn btn-sm" onclick="editC(\''+hq(c.id)+'\')">Edit</button>'+'<button class="btn btn-sm" style="color:var(--purple);border-color:var(--purple-border);background:var(--purple-bg)" onclick="openEnrich(\''+hq(c.id)+'\')">Enrich &uarr;</button>'+'<button class="btn btn-sm" style="color:#0369a1;border-color:#bae6fd;background:#f0f9ff" onclick="openFileEnrich(\''+hq(c.id)+'\')">Upload File</button>'+'<button class="btn btn-sm btn-danger" onclick="delC(\''+hq(c.id)+'\')">Delete</button>'+'</div>'
     +'</div></td></tr>';
 }
