@@ -20,23 +20,37 @@ var SOURCES=[
   '— Other —','Referral','Event / Conference','Cold Outreach','Email Campaign','Other'
 ];
 
+// Map AI-extracted values onto the edit form's options ('Buy/Source' → 'Buy / Source')
+// and keep sectors in the single `sector` list the CRM reads.
+function canonOpt(v,opts){var k=String(v||'').replace(/\s+/g,'').toLowerCase();for(var i=0;i<opts.length;i++){if(opts[i].replace(/\s+/g,'').toLowerCase()===k)return opts[i]}return v}
+function normalizeParsed(c){
+  var secs=[].concat(c.sector||[],c.sectors||[]).filter(Boolean).map(function(x){return canonOpt(x,SECTORS)});
+  var out=Object.assign({offers:[],needs:[]},c,{sector:secs.filter(function(x,i){return secs.indexOf(x)===i})});
+  delete out.sectors;
+  if(out.intent)out.intent=canonOpt(out.intent,INTENTS);
+  if(out.relationship)out.relationship=canonOpt(out.relationship,RELATIONSHIPS);
+  if(out.scale)out.scale=canonOpt(out.scale,SCALES);
+  if(Array.isArray(out.marketInterest))out.marketInterest=out.marketInterest.map(function(x){return canonOpt(x,MARKET_INTERESTS)});
+  return out;
+}
+
 var PARSE_SYS=`Extract ALL business contacts. Return ONLY valid JSON. SKIP anyone named Yang Xiang, 向阳, or Yang.
 
 Schema: {"contacts":[{
   "name":"","title":"job title/role","company":"","companyType":"Manufacturer|Distributor|Importer|Exporter|Service Provider|Investor|Platform|Brand|Consultant|Media|Agency|Other",
   "website":"","region":"china|mexico|north_america|others",
-  "sectors":["Manufacturing","Logistics","Legal/Tax","Customs","E-commerce","Industrial Park","Distribution","Automotive","Electronics","Food & Beverage","Medical Devices","Energy/Solar","Consulting","Finance","Real Estate","Media & Content","Technology","Retail","Other"],
+  "sector":["Manufacturing","Logistics","Legal / Tax","Customs","E-commerce","Industrial Park","Distribution","Automotive","Electronics","Food & Beverage","Medical Devices","Energy / Solar","Consulting","Finance","Real Estate","Media & Content","Technology","Retail","Other"],
   "stage":"exploring|active|ready","priority":"high|medium|low",
-  "intent":"Sell into market|Buy/Source|Find partners|Invest|Provide service|Explore/Research|Hire/Talent",
-  "relationship":"New contact|In conversation|Active relationship|Strategic partner|Closed/Inactive",
+  "intent":"Sell into market|Buy / Source|Find partners|Invest|Provide service|Explore / Research|Hire / Talent",
+  "relationship":"New contact|In conversation|Active relationship|Strategic partner|Closed / Inactive",
   "language":"Mandarin|English|Spanish|Portuguese|Bilingual CN-EN|Bilingual CN-ES|Other",
-  "marketInterest":["Mexico Entry|US/NA Market|China Sourcing|LATAM Expansion|Manufacturing Setup|E-commerce|Distribution|Logistics|USMCA/Compliance|Investment/M&A|Nearshoring"],
+  "marketInterest":["Mexico Entry|US / NA Market|China Sourcing|LATAM Expansion|Manufacturing Setup|E-commerce|Distribution|Logistics|USMCA / Compliance|Investment / M&A|Nearshoring"],
   "nextAction":"Follow up|Send intro|Schedule meeting|Send proposal|Awaiting response|Nurturing|No action needed",
   "wechat":"WeChat ID","whatsapp":"","email":"","phone":"","linkedin":"","otherContact":"",
   "offers":["short phrases of what they provide"],"needs":["short phrases of what they want"],
   "budget":"Unknown|< $50K|$50K - $500K|$500K - $5M|$5M+",
-  "scale":"Unknown|Solo/Freelancer|Startup (<20)|SME (20-200)|Mid-size (200-2000)|Large (2000+)",
-  "source":"Douyin|Xiaohongshu (RED)|WeChat|WeChat Group|Weibo|Bilibili|Zhihu|LinkedIn|Twitter/X|Instagram|Facebook|TikTok|YouTube|WhatsApp Group|Telegram|Reddit|Referral|Event/Conference|Cold Outreach|Other",
+  "scale":"Unknown|Solo / Freelancer|Startup (< 20)|SME (20-200)|Mid-size (200-2000)|Large (2000+)",
+  "source":"Douyin|Xiaohongshu (RED)|WeChat|WeChat Group|Weibo|Bilibili|Zhihu|LinkedIn|Twitter / X|Instagram|Facebook|TikTok|YouTube|WhatsApp Group|Telegram|Reddit|Referral|Event / Conference|Cold Outreach|Other",
   "description":"2-3 sentence summary: who they are, what they do, what they want"
 }]}
 
@@ -894,9 +908,7 @@ async function doExtractFile(){
       var parsed;
       try{parsed=JSON.parse(txt)}catch(err){var s2=txt.indexOf('{'),en2=txt.lastIndexOf('}');if(s2!==-1&&en2>s2)parsed=JSON.parse(txt.slice(s2,en2+1));else throw new Error('Could not parse response')}
       S.parsed=(parsed.contacts||[]).map(function(c){
-          var secs=c.sectors||c.sector||[];
-          if(typeof secs==='string')secs=secs?[secs]:[];
-          return Object.assign({offers:[],needs:[]},c,{sector:secs});
+          return normalizeParsed(c);
         });
       var mc=document.getElementById('mcontent');if(mc)mc.innerHTML=addInner();
     };
@@ -913,10 +925,7 @@ async function doExtract(){
   try{
     var r=await callClaude(PARSE_SYS,text,2000);
     S.parsed=(r.contacts||[]).map(function(c){
-      // Normalize: AI may return 'sectors' array or 'sector' string
-      var secs=c.sectors||c.sector||[];
-      if(typeof secs==='string')secs=secs?[secs]:[];
-      return Object.assign({offers:[],needs:[]},c,{sector:secs});
+      return normalizeParsed(c);
     });
     S.parseRaw=text;
     var mc=document.getElementById('mcontent');if(mc)mc.innerHTML=addInner();
