@@ -11,7 +11,36 @@ SEARCH_RECORD.json that meeting's record from the Zoom connector's search result
 Nothing is summarised or cut: summary, notes and the full transcript are passed through.
 """
 import json
+import re
 import sys
+
+# Zoom leaves display_name empty and starts each line with "Speaker Name: ".
+SPEAKER_PREFIX = re.compile(r"^\s*([^\W\d_][^:\n]{0,59}?):\s+(.*)$", re.S)
+
+
+def split_speakers(items, attendee_names):
+    """Return [(speaker, text)] taking the speaker from display_name or a 'Name: ' prefix.
+
+    A prefix counts as a speaker only if it is an attendee's name or starts at
+    least two lines, so ordinary sentences containing a colon are left alone.
+    """
+    matches = [SPEAKER_PREFIX.match(t.get("text") or "") for t in items]
+    counts = {}
+    for m in matches:
+        if m:
+            k = m.group(1).strip()
+            counts[k] = counts.get(k, 0) + 1
+    known = {n.lower() for n in attendee_names}
+    speakers = {k for k, c in counts.items() if c >= 2 or k.lower() in known}
+    out = []
+    for t, m in zip(items, matches):
+        if t.get("display_name"):
+            out.append((t["display_name"], t.get("text")))
+        elif m and m.group(1).strip() in speakers:
+            out.append((m.group(1).strip(), m.group(2)))
+        else:
+            out.append((None, t.get("text")))
+    return out
 
 
 def load(path):
@@ -51,14 +80,9 @@ def main():
         "ai_summary": summary.get("summary_markdown") or summary.get("summary_plain_text") or None,
         "notes": notes.get("content_markdown") or None,
         "transcript": [
-            {
-                "start": t.get("start"),
-                "end": t.get("end"),
-                "speaker": t.get("display_name"),
-                "text": t.get("text"),
-            }
-            for t in items
-            if (t.get("text") or "").strip()
+            {"start": t.get("start"), "end": t.get("end"), "speaker": speaker, "text": text}
+            for t, (speaker, text) in zip(items, split_speakers(items, [a["name"] for a in attendees]))
+            if (text or "").strip()
         ],
         "links": {
             k: v

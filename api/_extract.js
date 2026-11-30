@@ -322,8 +322,11 @@ async function applyExtraction(sb, meeting, x, contacts) {
   const meetingDay = localDate(meeting.started_at) || new Date().toISOString().slice(0, 10);
   const nowIso = new Date().toISOString();
   const nameToContact = {};
-  const participantRows = [];
-  const contactWrites = [];
+  // Keyed so that a person listed twice (e.g. someone who rejoined from another
+  // device) produces one contact write and one participant row.
+  const participantRows = new Map();
+  const contactWrites = new Map();
+  const createdIds = new Set();
   const summary = { created: [], updated: [], mentioned: [], skipped: [] };
 
   // Previous results for this meeting are replaced; completed action items are kept.
@@ -342,10 +345,15 @@ async function applyExtraction(sb, meeting, x, contacts) {
     if (match) {
       const { data, changed } = mergeInto(match.data, p, meetingDay);
       contactId = match.id;
+      isNew = createdIds.has(match.id);
       if (changed.length) {
         match.data = data;
-        contactWrites.push({ id: match.id, data: { ...data, id: match.id }, updated_at: nowIso });
-        summary.updated.push({ id: match.id, name: data.name, fields: changed });
+        contactWrites.set(match.id, { id: match.id, data: { ...data, id: match.id }, updated_at: nowIso });
+        if (!isNew) {
+          const prev = summary.updated.find((u) => u.id === match.id);
+          if (prev) prev.fields = union(prev.fields, changed);
+          else summary.updated.push({ id: match.id, name: data.name, fields: changed });
+        }
       }
     } else if (p.attended) {
       const c = newContactFrom(p, meetingDay, meeting);
@@ -354,32 +362,45 @@ async function applyExtraction(sb, meeting, x, contacts) {
       const row = { id: c.id, data: c };
       contacts.push(row);
       byId[c.id] = row;
-      contactWrites.push({ id: c.id, data: c, updated_at: nowIso });
+      createdIds.add(c.id);
+      contactWrites.set(c.id, { id: c.id, data: c, updated_at: nowIso });
       summary.created.push({ id: c.id, name: c.name });
-    } else {
+    } else if (!summary.mentioned.includes(p.name)) {
       summary.mentioned.push(p.name);
     }
     nameToContact[normName(p.name)] = contactId;
-    participantRows.push({
-      meeting_id: meeting.id,
-      contact_id: contactId,
-      name: p.name,
-      role: p.attended ? 'external' : 'mentioned',
-      is_new_contact: isNew,
-      learned: {
-        title: p.title, company: p.company, city: p.city, description: p.description,
-        new_facts: p.new_facts, offers: p.offers, needs: p.needs,
-        interest_level: p.interest_level, next_action: p.next_action,
-        follow_up_date: p.follow_up_date, follow_up_note: p.follow_up_note,
-      },
-    });
+
+    const learned = {
+      title: p.title, company: p.company, city: p.city, description: p.description,
+      new_facts: p.new_facts, offers: p.offers, needs: p.needs,
+      interest_level: p.interest_level, next_action: p.next_action,
+      follow_up_date: p.follow_up_date, follow_up_note: p.follow_up_note,
+    };
+    const key = contactId || `name:${normName(p.name)}`;
+    const existingRow = participantRows.get(key);
+    if (existingRow) {
+      const L = existingRow.learned;
+      for (const k of ['new_facts', 'offers', 'needs']) L[k] = union(L[k], learned[k]);
+      for (const [k, v] of Object.entries(learned)) if (blank(L[k]) && !blank(v)) L[k] = v;
+      if (p.attended) existingRow.role = 'external';
+    } else {
+      participantRows.set(key, {
+        meeting_id: meeting.id,
+        contact_id: contactId,
+        name: p.name,
+        role: p.attended ? 'external' : 'mentioned',
+        is_new_contact: isNew,
+        learned,
+      });
+    }
   }
 
   // Team members appear in the participant list too, so the meeting shows who joined.
   const attendeeNames = (meeting.attendees || []).map((a) => (typeof a === 'string' ? a : a.name)).filter(Boolean);
   for (const name of attendeeNames) {
-    if (isTeam(name)) {
-      participantRows.push({
+    const key = `team:${normName(name)}`;
+    if (isTeam(name) && !participantRows.has(key)) {
+      participantRows.set(key, {
         meeting_id: meeting.id, contact_id: null, name,
         role: normName(name) === normName(meeting.host) ? 'host' : 'teammate',
         is_new_contact: false, learned: {},
@@ -387,12 +408,12 @@ async function applyExtraction(sb, meeting, x, contacts) {
     }
   }
 
-  if (contactWrites.length) {
-    const { error } = await sb.from('contacts').upsert(contactWrites);
+  if (contactWrites.size) {
+    const { error } = await sb.from('contacts').upsert([...contactWrites.values()]);
     if (error) throw error;
   }
-  if (participantRows.length) {
-    const { error } = await sb.from('meeting_participants').insert(participantRows);
+  if (participantRows.size) {
+    const { error } = await sb.from('meeting_participants').insert([...participantRows.values()]);
     if (error) throw error;
   }
 

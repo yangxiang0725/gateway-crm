@@ -106,3 +106,32 @@ test('schema is strict: every object lists all properties as required', () => {
   const walk = (s) => { if (s.type === 'object') { assert.strictEqual(s.additionalProperties, false); assert.deepStrictEqual(Object.keys(s.properties).sort(), s.required.slice().sort()); Object.values(s.properties).forEach(walk); } if (s.type === 'array') walk(s.items); };
   walk(SCHEMA);
 });
+
+test('a person listed twice gives one contact write and one participant row', async () => {
+  const sb = fakeDB(); const cs = contacts();
+  const x = {
+    participants: [
+      P({ name: 'Josue Hernandez', existing_contact_id: 'c2', needs: ['A'], new_facts: ['fact 1'] }),
+      P({ name: 'Josué Hernández', existing_contact_id: 'c2', needs: ['B'], new_facts: ['fact 2'], email: 'j@x.mx' }),
+      P({ name: 'Manuel Escobar', company: 'ME SA', offers: ['Payroll'] }),
+      P({ name: 'Manuel Escobar', company: 'ME SA', offers: ['HR'], title: 'CEO' }),
+    ],
+    action_items: [], opportunities: [],
+  };
+  const out = await applyExtraction(sb, meeting, x, cs);
+  const upserts = sb.calls.filter((c) => c.table === 'contacts' && c.op === 'upsert').flatMap((c) => c.payload);
+  const ids = upserts.map((u) => u.id);
+  assert.strictEqual(new Set(ids).size, ids.length, 'contact ids in one upsert must be unique');
+  assert.strictEqual(upserts.length, 2);
+  const manuel = upserts.find((u) => u.data.name === 'Manuel Escobar').data;
+  assert.deepStrictEqual(manuel.offers, ['Payroll', 'HR']);
+  assert.strictEqual(manuel.title, 'CEO');
+  assert.strictEqual(out.created.length, 1);
+  assert.strictEqual(out.updated.length, 1);
+  const parts = sb.calls.filter((c) => c.table === 'meeting_participants' && c.op === 'insert').flatMap((c) => c.payload);
+  const ext = parts.filter((p) => p.role === 'external');
+  assert.strictEqual(ext.length, 2);
+  const j = ext.find((p) => p.contact_id === 'c2');
+  assert.deepStrictEqual(j.learned.new_facts, ['fact 1', 'fact 2']);
+  assert.strictEqual(parts.filter((p) => p.name === 'Yang Xiang').length, 1);
+});
