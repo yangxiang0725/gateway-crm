@@ -1,5 +1,6 @@
 const XLSX = require('xlsx');
 const { getDB } = require('./_db');
+const { guard } = require('./_auth');
 
 const RL = { china:'China', mexico:'Mexico', north_america:'North America', others:'Others' };
 const SL = { exploring:'Exploring', active:'Active', ready:'Ready' };
@@ -7,8 +8,7 @@ const PL = { high:'High', medium:'Medium', low:'Low' };
 const ML = { suggested:'Suggested', introduced:'Introduced', in_progress:'In Progress', closed:'Closed' };
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (!guard(req, res)) return;
 
   try {
     const sb = getDB();

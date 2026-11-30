@@ -88,6 +88,11 @@ async function api(path,method,body){
   if(S.session&&S.session!=='open')opts.headers['Authorization']='Bearer '+S.session;
   if(body)opts.body=JSON.stringify(body);
   var res=await fetch('/api/'+path,opts);
+  if(res.status===401&&path!=='auth'){
+    // Session missing or expired: back to the sign-in screen
+    localStorage.removeItem('ss-session');S.authed=false;S.session=null;S.loading=false;renderAuth();
+    var authErr=new Error('Please sign in again');authErr.authRequired=true;throw authErr;
+  }
   if(!res.ok){var e=await res.json().catch(function(){return{error:res.statusText}});var errMsg=typeof e.error==='string'?e.error:(e.error&&e.error.message)?e.error.message:(e.message||JSON.stringify(e));throw new Error(errMsg||res.statusText)}
   return res.json().catch(function(){return null});
 }
@@ -161,7 +166,8 @@ async function loadData(){
     var results=await Promise.all([api('contacts'),api('matches'),api('projects')]);
     S.contacts=results[0]||[];S.matches=results[1]||[];S.projects=results[2]||[];
     S.loading=false;checkMigration();render();
-  }catch(e){S.loadError=e.message;S.loading=false;renderError()}
+    if(typeof loadMeetings==='function')loadMeetings();
+  }catch(e){if(e.authRequired)return;S.loadError=e.message;S.loading=false;renderError()}
 }
 
 function checkMigration(){
